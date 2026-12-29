@@ -27,19 +27,22 @@ async function load(){
  gym=ok(await sb.from('gyms').select().eq('owner_id',user.id).limit(1))[0];
  if(!gym)return $('#app').innerHTML=`<form class="card" id="gym"><h2>Set up your gym</h2>${inp('Gym name','name','text','','required')}${inp('Phone','phone','tel')}${inp('Address','address')}<button>Create gym</button></form><button class="q" data-a="out">Log out</button>`;
  plans=ok(await sb.from('plans').select().eq('gym_id',gym.id).eq('active',true).order('months'));
- members=ok(await sb.from('members').select('*,memberships(starts_on,ends_on,status)').eq('gym_id',gym.id).is('deleted_at',null).order('registered_at',{ascending:false}));
+ members=ok(await sb.from('members').select('*,memberships(id,starts_on,ends_on,status,price)').eq('gym_id',gym.id).is('deleted_at',null).order('registered_at',{ascending:false}));
  render();
 }
 const end=m=>m.memberships.filter(x=>x.status!='cancelled').map(x=>x.ends_on).sort().pop();
+const latest=m=>m.memberships?.filter(x=>x.status!='cancelled').sort((a,b)=>a.ends_on.localeCompare(b.ends_on)).pop();
 function list(){
  const f=find.toLowerCase(),rows=members.filter(m=>(m.full_name+m.mobile+m.code).toLowerCase().includes(f));
- $('#list').innerHTML=rows.map(m=>`<div class="card"><b>${e(m.full_name)}</b><br><small>${e(m.code)} · ${e(m.mobile)} · ${!end(m)?'No plan':end(m)<today()?'Expired '+end(m):'Valid until '+end(m)}</small><br><button class="q" data-a="edit" data-id="${m.id}">Edit</button><button class="q" data-a="renew" data-id="${m.id}">Renew</button></div>`).join('')||'<p>No members found.</p>';
+ $('#list').innerHTML=rows.map(m=>`<div class="card"><b>${e(m.full_name)}</b><br><small>${e(m.code)} · ${e(m.mobile)} · ${!end(m)?'No plan':end(m)<today()?'Expired '+end(m):'Valid until '+end(m)}${latest(m)?' · Fee ₹'+latest(m).price:''}</small><br><button class="q" data-a="edit" data-id="${m.id}">Edit</button><button class="q" data-a="renew" data-id="${m.id}">Renew</button></div>`).join('')||'<p>No members found.</p>';
 }
 function render(){
  const m=members.find(x=>x.id==edit)||{},active=members.filter(x=>end(x)>=today()).length;
  $('#app').innerHTML=`<p>${e(gym.name)} <button class="q" data-a="out">Log out</button></p><div class="card">Total: <b>${members.length}</b> · Active: <b>${active}</b></div>
-<form class="card" id="member"><h2>${edit?'Edit member':'Add member'}</h2>${inp('Full name','full_name','text',m.full_name,'required')}${inp('Mobile','mobile','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Email','email','email',m.email)}${inp('Age','age','number',m.age,'min="10" max="100"')}${inp('Address','address','text',m.address)}${inp('Emergency contact','emergency_contact','tel',m.emergency_contact)}${edit?'':`<label>Plan<select name="plan_id">${options()}</select></label>${inp('Joining date','starts_on','date',today(),'required')}`}<button>${edit?'Save changes':'Add member'}</button>${edit?'<button type="button" class="q" data-a="cancel">Cancel</button>':''}</form>
-<label>Renewal plan<select id="renewPlan">${options()}</select></label><input id="find" placeholder="Search name, mobile or ID" value="${e(find)}"><div id="list"></div>`;
+<form class="card" id="member"><h2>${edit?'Edit member':'Add member'}</h2>${inp('Full name','full_name','text',m.full_name,'required')}${inp('Mobile','mobile','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Email','email','email',m.email)}${inp('Age','age','number',m.age,'min="10" max="100"')}${inp('Address','address','text',m.address)}${inp('Emergency contact','emergency_contact','tel',m.emergency_contact)}${edit?'':`<label>Plan<select name="plan_id">${options()}</select></label>${inp('Joining date','starts_on','date',today(),'required')}`}${!edit||latest(m)?inp('Total fee ₹ (blank = plan price)','fee','number',latest(m)?.price??'','min="0" step="any"'):''}<button>${edit?'Save changes':'Add member'}</button>${edit?'<button type="button" class="q" data-a="cancel">Cancel</button>':''}</form>
+<form class="card" id="fees"><h2>Plan fees (₹)</h2>${plans.map(p=>inp(e(p.name),p.id,'number',p.price,'required min="0" step="any"')).join('')}<button>Save fees</button></form>
+<form class="card" id="prices"><h2>Plan prices (₹)</h2>${plans.map(p=>inp(e(p.name),p.id,'number',p.price,'required min="0" step="any"')).join('')}<button>Save prices</button></form>
+<label>Renewal plan<select id="renewPlan">${options()}</select></label><input id="renewFee" type="number" min="0" step="any" placeholder="Renewal fee ₹ (blank = plan price)"><input id="find" placeholder="Search name, mobile or ID" value="${e(find)}"><div id="list"></div>`;
  list();
 }
 document.addEventListener('submit',async ev=>{
@@ -52,12 +55,17 @@ document.addEventListener('submit',async ev=>{
   }
   if(f.id=='reset'){ok(await sb.auth.updateUser({password:v.password}));recovering=false;msg('Password changed.')}
   if(f.id=='gym'){ok(await sb.from('gyms').insert({...v,owner_id:user.id}));msg('Gym created.')}
+  if(f.id=='fees'){
+   for(const [id,price] of Object.entries(v))ok(await sb.from('plans').update({price:+price}).eq('id',id).select().single());
+   msg('Fees saved.');
+  }
+  if(f.id=='prices'){for(const p of plans)ok(await sb.from('plans').update({price:+v[p.id]}).eq('id',p.id).select().single());msg('Prices saved.')}
   if(f.id=='member'){
-   const {plan_id,starts_on,...d}=v;d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
-   if(edit){ok(await sb.from('members').update(d).eq('id',edit).select().single());edit=null;msg('Member saved.')}
+   const {plan_id,starts_on,fee,...d}=v;const old=latest(members.find(x=>x.id==edit)||{});d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
+   if(edit){ok(await sb.from('members').update(d).eq('id',edit).select().single());if(old&&fee)ok(await sb.from('memberships').update({price:+fee}).eq('id',old.id).select().single());edit=null;msg('Member saved.')}
    else{
     const n=ok(await sb.from('members').insert({...d,gym_id:gym.id}).select('id').single());
-    const r=await sb.from('memberships').insert({gym_id:gym.id,member_id:n.id,plan_id,starts_on});
+    const r=await sb.from('memberships').insert({gym_id:gym.id,member_id:n.id,plan_id,starts_on,...(fee?{price:+fee}:{})});
     msg(r.error?'Member added, but the plan failed. Use Renew. '+r.error.message:'Member added.');
    }
   }
@@ -73,10 +81,10 @@ document.addEventListener('click',async ev=>{
   if(a=='edit'){edit=id;render();scrollTo(0,0)}
   if(a=='cancel'){edit=null;render()}
   if(a=='renew'){
-   const m=members.find(x=>x.id==id),p=$('#renewPlan');let start=today();
+   const m=members.find(x=>x.id==id),p=$('#renewPlan'),fee=$('#renewFee').value;let start=today();
    if(end(m)>=start){const d=new Date(end(m)+'T12:00');d.setDate(d.getDate()+1);start=d.toLocaleDateString('en-CA')}
-   if(b.textContent=='Renew'){b.textContent='Confirm '+p.selectedOptions[0].text;return}
-   b.disabled=true;ok(await sb.from('memberships').insert({gym_id:gym.id,member_id:id,plan_id:p.value,starts_on:start}));msg('Membership renewed.');await load();
+   if(b.textContent=='Renew'){b.textContent='Confirm '+p.selectedOptions[0].text.split(' · ')[0]+(fee?' · ₹'+fee:' · plan price');return}
+   b.disabled=true;ok(await sb.from('memberships').insert({gym_id:gym.id,member_id:id,plan_id:p.value,starts_on:start,...(fee?{price:+fee}:{})}));msg('Membership renewed.');await load();
   }
  }catch(x){b.disabled=false;msg(x.message)}
 });
