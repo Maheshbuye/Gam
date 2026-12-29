@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>GYM PRO</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#000;color:#f2f7f2;font:16px system-ui,sans-serif}main{max-width:760px;margin:auto;padding:16px}
+h1 b{color:#39ff14}.card{background:#111811;border:1px solid #263326;border-radius:12px;padding:14px;margin-bottom:12px}
+input,select{width:100%;margin:4px 0 10px;padding:11px;border-radius:8px;border:1px solid #324232;background:#000;color:inherit;font:inherit}
+button{background:#39ff14;color:#000;border:0;border-radius:8px;padding:10px 14px;font:600 15px system-ui;margin:2px;cursor:pointer}
+button.q{background:#202a20;color:#fff}button:disabled{opacity:.5}small{color:#9aab9a}
+#msg{position:sticky;top:0;background:#39ff14;color:#000;border-radius:8px;padding:10px;display:none}
+</style></head><body><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient('https://ocfzznvfvhdpdngdtcnf.supabase.co','eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9jZnp6bnZmdmhkcGRuZ2R0Y25mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1MzgwOTIsImV4cCI6MjExNDExNDA5Mn0.tqHJPCCpEFwO6L1gUNaMhFI4tBRsCKS_X2jSCY8tbGU');
+const $=s=>document.querySelector(s),e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const today=()=>new Date().toLocaleDateString('en-CA'),here=location.origin+location.pathname;
+let user,gym,plans=[],members=[],edit=null,find='',recovering=false;
+function msg(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(m.t);m.t=setTimeout(()=>m.style.display='none',6000)}
+const ok=r=>{if(r.error)throw r.error;return r.data};
+const inp=(l,n,t='text',v='',x='')=>`<label>${l}<input name="${n}" type="${t}" value="${e(v)}" ${x}></label>`;
+const options=()=>plans.map(p=>`<option value="${p.id}">${e(p.name)} · ₹${p.price}</option>`).join('');
+
+async function load(){
+ if(recovering)return;
+ user=ok(await sb.auth.getSession()).session?.user;
+ if(!user)return $('#app').innerHTML=`<form class="card" id="auth"><h2>Owner login</h2>${inp('Email','email','email','','required')}${inp('Password (8+ characters)','password','password','','required minlength="8"')}<button value="login">Log in</button><button class="q" value="signup">Create account</button><button class="q" type="button" data-a="forgot">Forgot password</button></form>`;
+ gym=ok(await sb.from('gyms').select().eq('owner_id',user.id).limit(1))[0];
+ if(!gym)return $('#app').innerHTML=`<form class="card" id="gym"><h2>Set up your gym</h2>${inp('Gym name','name','text','','required')}${inp('Phone','phone','tel')}${inp('Address','address')}<button>Create gym</button></form><button class="q" data-a="out">Log out</button>`;
+ plans=ok(await sb.from('plans').select().eq('gym_id',gym.id).eq('active',true).order('months'));
+ members=ok(await sb.from('members').select('*,memberships(starts_on,ends_on,status)').eq('gym_id',gym.id).is('deleted_at',null).order('registered_at',{ascending:false}));
+ render();
+}
+const end=m=>m.memberships.filter(x=>x.status!='cancelled').map(x=>x.ends_on).sort().pop();
+function list(){
+ const f=find.toLowerCase(),rows=members.filter(m=>(m.full_name+m.mobile+m.code).toLowerCase().includes(f));
+ $('#list').innerHTML=rows.map(m=>`<div class="card"><b>${e(m.full_name)}</b><br><small>${e(m.code)} · ${e(m.mobile)} · ${!end(m)?'No plan':end(m)<today()?'Expired '+end(m):'Valid until '+end(m)}</small><br><button class="q" data-a="edit" data-id="${m.id}">Edit</button><button class="q" data-a="renew" data-id="${m.id}">Renew</button></div>`).join('')||'<p>No members found.</p>';
+}
+function render(){
+ const m=members.find(x=>x.id==edit)||{},active=members.filter(x=>end(x)>=today()).length;
+ $('#app').innerHTML=`<p>${e(gym.name)} <button class="q" data-a="out">Log out</button></p><div class="card">Total: <b>${members.length}</b> · Active: <b>${active}</b></div>
+<form class="card" id="member"><h2>${edit?'Edit member':'Add member'}</h2>${inp('Full name','full_name','text',m.full_name,'required')}${inp('Mobile','mobile','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Email','email','email',m.email)}${inp('Age','age','number',m.age,'min="10" max="100"')}${inp('Address','address','text',m.address)}${inp('Emergency contact','emergency_contact','tel',m.emergency_contact)}${edit?'':`<label>Plan<select name="plan_id">${options()}</select></label>${inp('Joining date','starts_on','date',today(),'required')}`}<button>${edit?'Save changes':'Add member'}</button>${edit?'<button type="button" class="q" data-a="cancel">Cancel</button>':''}</form>
+<label>Renewal plan<select id="renewPlan">${options()}</select></label><input id="find" placeholder="Search name, mobile or ID" value="${e(find)}"><div id="list"></div>`;
+ list();
+}
+document.addEventListener('submit',async ev=>{
+ ev.preventDefault();const f=ev.target,v=Object.fromEntries(new FormData(f)),who=ev.submitter?.value,buttons=f.querySelectorAll('button');
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  if(f.id=='auth'){
+   if(who=='signup'){const d=ok(await sb.auth.signUp({email:v.email,password:v.password,options:{emailRedirectTo:here}}));if(!d.session){msg('Check your email and confirm the account, then log in.');return}}
+   else ok(await sb.auth.signInWithPassword({email:v.email,password:v.password}));
+  }
+  if(f.id=='reset'){ok(await sb.auth.updateUser({password:v.password}));recovering=false;msg('Password changed.')}
+  if(f.id=='gym'){ok(await sb.from('gyms').insert({...v,owner_id:user.id}));msg('Gym created.')}
+  if(f.id=='member'){
+   const {plan_id,starts_on,...d}=v;d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
+   if(edit){ok(await sb.from('members').update(d).eq('id',edit).select().single());edit=null;msg('Member saved.')}
+   else{
+    const n=ok(await sb.from('members').insert({...d,gym_id:gym.id}).select('id').single());
+    const r=await sb.from('memberships').insert({gym_id:gym.id,member_id:n.id,plan_id,starts_on});
+    msg(r.error?'Member added, but the plan failed. Use Renew. '+r.error.message:'Member added.');
+   }
+  }
+  await load();
+ }catch(x){msg(x.code=='23505'?'This mobile number is already registered.':x.message)}
+ finally{buttons.forEach(b=>b.disabled=false)}
+});
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
+ try{
+  if(a=='out'){ok(await sb.auth.signOut());edit=null;find='';await load()}
+  if(a=='forgot'){const email=$('[name=email]').value;if(!email)return msg('Type your email first.');ok(await sb.auth.resetPasswordForEmail(email,{redirectTo:here}));msg('Password reset email sent.')}
+  if(a=='edit'){edit=id;render();scrollTo(0,0)}
+  if(a=='cancel'){edit=null;render()}
+  if(a=='renew'){
+   const m=members.find(x=>x.id==id),p=$('#renewPlan');let start=today();
+   if(end(m)>=start){const d=new Date(end(m)+'T12:00');d.setDate(d.getDate()+1);start=d.toLocaleDateString('en-CA')}
+   if(b.textContent=='Renew'){b.textContent='Confirm '+p.selectedOptions[0].text;return}
+   b.disabled=true;ok(await sb.from('memberships').insert({gym_id:gym.id,member_id:id,plan_id:p.value,starts_on:start}));msg('Membership renewed.');await load();
+  }
+ }catch(x){b.disabled=false;msg(x.message)}
+});
+document.addEventListener('input',ev=>{if(ev.target.id=='find'){find=ev.target.value;list()}});
+sb.auth.onAuthStateChange(event=>{if(event=='PASSWORD_RECOVERY'){recovering=true;setTimeout(()=>$('#app').innerHTML=`<form class="card" id="reset">${inp('New password','password','password','','required minlength="8"')}<button>Save password</button></form>`)}});
+load().catch(x=>{$('#app').textContent='Could not load: '+x.message});
+</script></body></html>
