@@ -13,7 +13,7 @@ button.q{background:#0f140f;color:#fff;border:1px solid #253025}button:disabled{
 .bars{display:flex;gap:8px;height:130px;align-items:end}.bars div{flex:1;text-align:center;font-size:12px;color:#8fa08f}.bars i{display:block;background:#39ff14;border-radius:4px 4px 0 0}
 #msg{position:sticky;top:0;z-index:2;background:#39ff14;color:#000;border-radius:8px;padding:10px;display:none}
 </style>
-</head><body><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div></main>
+</head><body><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div><p><small>Version 7</small></p></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -31,6 +31,7 @@ const options=()=>plans.map(p=>`<option value="${p.id}">${e(p.name)} · ${cur()}
 async function load(){
  if(recovering)return;
  user=ok(await sb.auth.getSession()).session?.user;
+ $('h1').innerHTML='GYM <b>PRO</b>';
  if(!user)return $('#app').innerHTML=`<form class="card" id="auth"><h2>Owner / Member login</h2><small>Members: create an account with the email your gym saved.</small>${inp('Email','email','email','','required')}${inp('Password (8+ characters)','password','password','','required minlength="8"')}<button value="login">Log in</button><button class="q" value="signup">Create account</button><button class="q" type="button" data-a="forgot">Forgot password</button></form>`;
  gym=ok(await sb.from('gyms').select().eq('owner_id',user.id).limit(1))[0];
  mine=false;
@@ -39,6 +40,7 @@ async function load(){
   const me=ok(await sb.from('members').select('*,memberships(id,starts_on,ends_on,status,price,discount)').eq('user_id',user.id).is('deleted_at',null).limit(1))[0];
   if(me){mine=true;members=[me];gym=ok(await sb.from('gyms').select().eq('id',me.gym_id).single());await extra();return render()}
  }
+ if(!gym&&user.user_metadata?.role=='member')return $('#app').innerHTML='<div class="card">No gym is linked to this email yet. Ask your gym owner to save this email in your profile.</div><button class="q" data-a="out">Log out</button>';
  if(!gym)return $('#app').innerHTML=`<form class="card" id="gym"><h2>Set up your gym</h2>${inp('Gym name','name','text','','required')}${inp('Phone','phone','tel')}${inp('Address','address')}<button>Create gym</button></form><button class="q" data-a="out">Log out</button>`;
  plans=ok(await sb.from('plans').select().eq('gym_id',gym.id).eq('active',true).order('months'));
  members=ok(await sb.from('members').select('*,memberships(id,starts_on,ends_on,status,price,discount)').eq('gym_id',gym.id).is('deleted_at',null).order('registered_at',{ascending:false}));
@@ -50,12 +52,12 @@ const end=m=>m.memberships.filter(x=>x.status!='cancelled').map(x=>x.ends_on).so
 const latest=m=>m.memberships?.filter(x=>x.status!='cancelled').sort((a,b)=>a.ends_on.localeCompare(b.ends_on)).pop();
 function list(){
  const f=find.toLowerCase(),rows=members.filter(m=>(m.full_name+m.mobile+m.code).toLowerCase().includes(f));
- $('#list').innerHTML=rows.map(m=>`<div class="card"><b>${e(m.full_name)}</b><br><small>${e(m.code)} · ${e(m.mobile)} · ${!end(m)?'No plan':end(m)<today()?'Expired '+end(m):'Valid until '+end(m)}${latest(m)?' · Fee '+cur()+latest(m).price:''}</small><br><button class="q" data-a="edit" data-id="${m.id}">Edit</button><button class="q" data-a="renew" data-id="${m.id}">Renew</button><button class="q" data-a="profile" data-id="${m.id}">Profile</button><button class="q" data-a="qr" data-id="${m.id}">QR</button>${contact(m)}</div>`).join('')||'<p>No members found.</p>';
+ $('#list').innerHTML=rows.map(m=>`<div class="card">${pic(m.photo)}<b>${e(m.full_name)}</b><br><small>${e(m.code)} · ${e(m.mobile)} · ${!end(m)?'No plan':end(m)<today()?'Expired '+end(m):'Valid until '+end(m)}${latest(m)?' · Fee '+cur()+latest(m).price:''}</small><br><button class="q" data-a="edit" data-id="${m.id}">Edit</button><button class="q" data-a="renew" data-id="${m.id}">Renew</button><button class="q" data-a="profile" data-id="${m.id}">Profile</button><button class="q" data-a="qr" data-id="${m.id}">QR</button>${contact(m)}</div>`).join('')||'<p>No members found.</p>';
 }
 function render(){
  const m=members.find(x=>x.id==edit)||{},active=members.filter(x=>end(x)>=today()).length;
  $('#app').innerHTML=`<p>${e(gym.name)} <button class="q" data-a="out">Log out</button></p><div class="card">Total: <b>${members.length}</b> · Active: <b>${active}</b></div>
-<form class="card" id="member"><h2>${edit?'Edit member':'Add member'}</h2>${inp('Full name','full_name','text',m.full_name,'required')}${inp('Mobile','mobile','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Email','email','email',m.email)}${inp('Age','age','number',m.age,'min="10" max="100"')}${inp('Address','address','text',m.address)}${inp('Emergency contact','emergency_contact','tel',m.emergency_contact)}${edit?'':`<label>Plan<select name="plan_id">${options()}</select></label>${inp('Joining date','starts_on','date',today(),'required')}`}${!edit||latest(m)?inp('Total fee (blank = plan price)','fee','number',latest(m)?.price??'','min="0" step="any"'):''}<button>${edit?'Save changes':'Add member'}</button>${edit?'<button type="button" class="q" data-a="cancel">Cancel</button>':''}</form>
+<form class="card" id="member"><h2>${edit?'Edit member':'Add member'}</h2>${inp('Full name','full_name','text',m.full_name,'required')}${inp('Mobile','mobile','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Email','email','email',m.email)}${inp('Age','age','number',m.age,'min="10" max="100"')}${inp('Address','address','text',m.address)}${inp('Emergency contact','emergency_contact','tel',m.emergency_contact)}${edit?'':`<label>Plan<select name="plan_id">${options()}</select></label>${inp('Joining date','starts_on','date',today(),'required')}`}${!edit||latest(m)?inp('Total fee (blank = plan price)','fee','number',latest(m)?.price??'','min="0" step="any"'):''}${file('Profile photo','face')}<button>${edit?'Save changes':'Add member'}</button>${edit?'<button type="button" class="q" data-a="cancel">Cancel</button>':''}</form>
 <form class="card" id="fees"><h2>Plan fees (₹)</h2>${plans.map(p=>inp(e(p.name),p.id,'number',p.price,'required min="0" step="any"')).join('')}<button>Save fees</button></form>
 <form class="card" id="prices"><h2>Plan prices (${cur()})</h2>${plans.map(p=>inp(e(p.name),p.id,'number',p.price,'required min="0" step="any"')).join('')}<button>Save prices</button></form>
 <label>Renewal plan<select id="renewPlan">${options()}</select></label><input id="renewFee" type="number" min="0" step="any" placeholder="Renewal fee (blank = plan price)"><input id="find" placeholder="Search name, mobile or ID" value="${e(find)}"><div id="list"></div>`;
@@ -79,9 +81,11 @@ document.addEventListener('submit',async ev=>{
   if(f.id=='region')ok(await sb.from('gyms').update({currency:v.currency,pay_info:v.pay_info,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}).eq('id',gym.id).select().single());
   if(f.id=='pay'){const m=members.find(x=>x.id==v.member_id);if(+v.amount>due(m)+0.001)throw Error('Amount is more than the balance due.');ok(await sb.from('payments').insert({...v,amount:+v.amount,transaction_ref:v.transaction_ref||null,gym_id:gym.id,membership_id:latest(m).id}));tab='Profile';pid=m.id;msg('✅ Payment saved. You can send the bill below.')}
   if(f.id=='cost'){ok(await sb.from('expenses').insert({...v,gym_id:gym.id}));msg('Expense saved.')}
-  if(f.id=='join'){ok(await sb.rpc('join_gym',{g:joinId,...v,years:+v.years}));$('#app').innerHTML='<div class="card"><h2>✅ Request sent</h2>The gym owner will approve it.</div>';return}
+  if(f.id=='me'){const {face:fc,...d}=v;ok(await sb.rpc('update_my_profile',{...d,pic:await face(fc)}));msg('Profile saved.')}
+  if(f.id=='brand'){const {wall,face:fc,...d}=v;const own=await face(fc);if(own)d.owner_photo=own;if(wall?.size)d.wallpaper=await shrink(wall);ok(await sb.from('gyms').update(d).eq('id',gym.id).select('id').single());msg('Gym look saved.')}
+  if(f.id=='join'){const {password,...j}=v;ok(await sb.rpc('join_gym',{g:joinId,...j,years:+j.years}));ok(await sb.auth.signUp({email:j.mail,password,options:{data:{role:'member'},emailRedirectTo:here}}));$('#app').innerHTML='<div class="card"><h2>✅ Request sent</h2>Confirm the link in your email, then <a style="color:#39ff14" href="'+here+'">log in here</a>.</div>';return}
   if(f.id=='member'){
-   const {plan_id,starts_on,fee,...d}=v;const old=latest(members.find(x=>x.id==edit)||{});d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
+   const {plan_id,starts_on,fee,face:fc,...d}=v;const ph=await face(fc);if(ph)d.photo=ph;const old=latest(members.find(x=>x.id==edit)||{});d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
    if(edit){ok(await sb.from('members').update(d).eq('id',edit).select().single());if(old&&fee)ok(await sb.from('memberships').update({price:+fee}).eq('id',old.id).select().single());edit=null;msg('Member saved.')}
    else{
     const n=ok(await sb.from('members').insert({...d,gym_id:gym.id}).select('id').single());
@@ -141,8 +145,8 @@ const views={
  Report(){const m=lastMonth();return `<div class="card"><h3>Monthly report</h3><input type="month" id="month" value="${m}"><div id="report">${table(stats(m))}</div><button data-a="pdf">Download PDF</button></div>`}
 };
 const membersView=render;
-render=()=>{if(mine){$('#app').innerHTML=`<p>${e(gym.name)}</p>`+profile(members[0])+'<button class="q" data-a="out">Log out</button>';return}
- const nav=`<div>${['Dashboard','Members','Payments','QR','Report'].map(t=>`<button class="${t==tab?'':'q'}" data-a="tab" data-id="${t}">${t}</button>`).join('')}</div>`;
+render=()=>{if(mine){memberView();return}
+ const nav=`<div>${['Dashboard','Members','Payments','QR','Report','My Profile'].map(t=>`<button class="${t==tab?'':'q'}" data-a="tab" data-id="${t}">${t}</button>`).join('')}</div>`;
  if(tab=='Members'){membersView();$('#app').insertAdjacentHTML('afterbegin',nav)}else $('#app').innerHTML=nav+views[tab]()+'<button class="q" data-a="out">Log out</button>'};
 function pdf(title,rows,file){const d=new jspdf.jsPDF();d.setFontSize(18);d.text(gym.name,15,20);d.setFontSize(13);d.text(title,15,30);rows.forEach((r,i)=>d.text(`${r[0]}: ${String(r[1]).replace('₹','INR ')}`,15,45+i*9));d.save(file)}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
@@ -159,9 +163,16 @@ document.addEventListener('change',async ev=>{const t=ev.target;
 });
 let mine=false,pid=null;
 const waLink=(m,text)=>{let n=m.mobile.replace(/\D/g,'');if(n.length==10)n=code()+n;return `<a href="https://wa.me/${n}?text=${encodeURIComponent(text)}" target="_blank"><button type="button">Send on WhatsApp</button></a>`};
+function memberView(){
+ const m=members[0],t=tab=='Payments'?'Payments':'Profile',h=pays.filter(p=>p.member_id==m.id).sort((a,b)=>b.paid_at.localeCompare(a.paid_at));
+ $('h1').textContent=gym.name;
+ $('#app').innerHTML=['Profile','Payments'].map(x=>`<button class="${x==t?'':'q'}" data-a="tab" data-id="${x}">${x}</button>`).join('')+(t=='Profile'?
+  box(e(gym.name)+' · Member ID card',`<div class="big">${e(m.full_name)}</div><p>ID: <b>${e(m.code)}</b><br>Mobile: ${e(m.mobile)}<br>Valid until: ${end(m)||(m.pending?'Waiting for approval':'No plan yet')}</p><button data-a="qr" data-id="${m.id}">My QR</button>`):
+  box('Payments',`<p>Balance due: <b>${money(due(m))}</b></p><p>${e(gym.pay_info||'')}</p>`+h.map(p=>`<p>${money(p.amount)} · ${e(p.method)} · ${day(p.paid_at)} <button class="q" data-a="receipt" data-id="${p.id}">Bill PDF</button></p>`).join('')))+'<button class="q" data-a="out">Log out</button>';
+}
 function profile(m){
  if(!m)return '';const h=pays.filter(p=>p.member_id==m.id).sort((a,b)=>b.paid_at.localeCompare(a.paid_at)),v=visits.filter(x=>x.member_id==m.id);
- return box(e(m.full_name),`<p>ID: <b>${e(m.code)}</b><br>Mobile: ${e(m.mobile)}<br>Email: ${e(m.email||'—')}<br>Address: ${e(m.address||'—')}<br>Valid until: ${end(m)||'—'}<br>Balance due: <b>${money(due(m))}</b></p>${mine?`<p>${e(gym.pay_info||'')}</p>`:contact(m)}<button data-a="mpdf" data-id="${m.id}">Report PDF</button><button class="q" data-a="qr" data-id="${m.id}">QR</button>`)+
+ return box(pic(m.photo,72)+e(m.full_name),`<p>ID: <b>${e(m.code)}</b><br>Mobile: ${e(m.mobile)}<br>Email: ${e(m.email||'—')}<br>Address: ${e(m.address||'—')}<br>Valid until: ${end(m)||'—'}<br>Balance due: <b>${money(due(m))}</b></p>${mine?`<p>${e(gym.pay_info||'')}</p>`:contact(m)}<button data-a="mpdf" data-id="${m.id}">Report PDF</button><button class="q" data-a="qr" data-id="${m.id}">QR</button>`)+
  (!mine&&due(m)?`<form class="card" id="pay"><h3>Payment received</h3><input type="hidden" name="member_id" value="${m.id}">${inp('Amount','amount','number',due(m),'required min="0.01" step="0.01"')}<select name="method">${Object.entries(methods()).map(([k,x])=>`<option value="${k}">${x}</option>`).join('')}</select>${inp('Transaction ID (optional)','transaction_ref')}<button>Save payment</button></form>`:'')+
  box('Bills',h.map(p=>`<p>${money(p.amount)} · ${e(p.method)} · ${day(p.paid_at)}<br><button class="q" data-a="receipt" data-id="${p.id}">Bill PDF</button>${mine?'':waLink(m,`${gym.name} bill ${p.id.slice(0,8)}\n${m.full_name} (${m.code})\nPaid: ${money(p.amount)} by ${p.method} on ${day(p.paid_at)}\nBalance: ${money(due(m))}\nSee your bills: ${here}`)}</p>`).join(''))+
  box('Attendance ('+v.length+')',v.slice(0,20).map(x=>`<p>${new Date(x.check_in).toLocaleString()}</p>`).join(''))
@@ -178,19 +189,59 @@ const baseDash=views.Dashboard;
 views.Dashboard=()=>{const d=[...Array(7)].map((_,i)=>{const x=new Date();x.setDate(x.getDate()+i-6);return day(x)}),mo=[...Array(6)].map((_,i)=>{const x=new Date();x.setDate(1);x.setMonth(x.getMonth()+i-5);return day(x).slice(0,7)});
  return (requests.length?box('🔔 New join requests ('+requests.length+')',requests.map(m=>`<p>${e(m.full_name)} · ${e(m.mobile)}<br><button data-a="approve" data-id="${m.id}">Approve</button><button class="q" data-a="reject" data-id="${m.id}">Reject</button></p>`).join('')):'')+
  table([['Total members',members.length],['Active',members.filter(m=>end(m)>=today()).length],['Expired',members.filter(m=>end(m)&&end(m)<today()).length],['Present today',visits.filter(v=>day(v.check_in)==today()).length],['Revenue today',money(sum(pays.filter(p=>day(p.paid_at)==today())))]])+
- box('Gym join QR','<button data-a="gymqr">Show QR</button>')+box('Attendance, 7 days',bars(d.map(x=>x.slice(8)),d.map(x=>visits.filter(v=>day(v.check_in)==x).length)))+box('Revenue, 6 months',bars(mo.map(x=>x.slice(5)),mo.map(x=>sum(pays.filter(p=>day(p.paid_at).startsWith(x))))))+baseDash()};
+ box('Gym QR (join + check-in / check-out)','<button data-a="gymqr">Show QR</button>')+box('Attendance, 7 days',bars(d.map(x=>x.slice(8)),d.map(x=>visits.filter(v=>day(v.check_in)==x).length)))+box('Revenue, 6 months',bars(mo.map(x=>x.slice(5)),mo.map(x=>sum(pays.filter(p=>day(p.paid_at).startsWith(x))))))+baseDash()};
 const baseReport=views.Report;
 views.Report=()=>baseReport()+['Active','Expired'].map(t=>box(t+' members',members.filter(m=>end(m)&&(end(m)>=today())==(t=='Active')).map(m=>`<p>${e(m.full_name)} · ${end(m)}</p>`).join(''))).join('')+'<button data-a="csv">Download CSV (Excel)</button>';
 document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
  try{
-  if(a=='gymqr'){const url=here+'?join='+gym.id;$('#app').innerHTML=`<div class="card" style="text-align:center"><h2>${e(gym.name)}</h2><p>Scan to join</p><div id="code" style="background:#fff;padding:16px;display:inline-block"></div><p><small>${url}</small></p></div><button data-a="tab" data-id="Dashboard">Back</button>`;new QRCode($('#code'),url)}
+  if(a=='gymqr'){const url=here+'?join='+gym.id;$('#app').innerHTML=`<div class="card" style="text-align:center"><h2>${e(gym.name)}</h2><p>New? Scan to join. Member? Scan to check in or out.</p><div id="code" style="background:#fff;padding:16px;display:inline-block"></div><p><small>${url}</small></p></div><button data-a="tab" data-id="Dashboard">Back</button>`;new QRCode($('#code'),url)}
   if(a=='approve'){ok(await sb.from('members').update({pending:false}).eq('id',id).select().single());await load();msg('Approved. Open Members and tap Renew to give a plan.')}
   if(a=='reject'){ok(await sb.rpc('remove_member',{m:id}));await load()}
   if(a=='csv'){const q=v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',rows=[['ID','Name','Mobile','Valid until','Balance'],...members.map(m=>[m.code,m.full_name,m.mobile,end(m),due(m)])];const l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join()).join('\n')],{type:'text/csv'}));l.download='members.csv';l.click()}
  }catch(x){msg(x.message)}
 });
-async function joinPage(){const n=(await sb.rpc('gym_name',{g:joinId})).data;
- $('#app').innerHTML=n?`<form class="card" id="join"><h2>Join ${e(n)}</h2>${inp('Full name','n','text','','required')}${inp('Mobile','phone','tel','','required pattern="\\+?[0-9]{10,15}"')}${inp('Email','mail','email')}${inp('Age','years','number','','required min="10" max="100"')}<button>Send request</button></form>`:'<p>This join link is not valid.</p>'}
+async function joinPage(){const g=(await sb.rpc('gym_brand',{g:joinId})).data,n=g?.name;if(g)brand(g);
+ $('#app').innerHTML=n?`<form class="card" id="join"><h2>Join ${e(n)}</h2>${inp('Full name','n','text','','required')}${inp('Mobile','phone','tel','','required pattern="\\+?[0-9]{10,15}"')}${inp('Email','mail','email','','required')}${inp('Create password (8+ characters)','password','password','','required minlength="8"')}${inp('Age','years','number','','required min="10" max="100"')}<button>Send request</button></form><a href="${here}?checkin=${joinId}"><button class="q">Already a member? Log in to check in</button></a>`:'<p>This join link is not valid.</p>'}
+let mtab='Profile';
+function brand(g){
+ const w=g?.wallpaper||'';document.body.style.background=w.startsWith('data:image/')?`linear-gradient(#000b,#000b),url(${w}) center/cover fixed`:'';
+ $('h1').innerHTML=g?.name?e(g.name)+(g.owner_name?`<br><small>Owner: ${e(g.owner_name)}</small>`:''):'GYM <b>PRO</b>';
+}
+const spent=v=>{if(!v.check_out)return 'not checked out';const n=Math.round((new Date(v.check_out)-new Date(v.check_in))/60000);return Math.floor(n/60)+'h '+n%60+'m'};
+function memberView(){
+ const m=members[0],h=pays.filter(p=>p.member_id==m.id).sort((a,b)=>b.paid_at.localeCompare(a.paid_at));
+ const nav=['Profile','Payments'].map(t=>`<button class="${t==mtab?'':'q'}" data-a="mtab" data-id="${t}">${t}</button>`).join('');
+ const body=m.pending?box('Request sent','Waiting for the gym owner to approve.'):mtab=='Payments'?
+  box('Balance due: '+money(due(m)),`<p>${e(gym.pay_info||'Pay at the gym.')}</p>`)+box('My bills',h.map(p=>`<p>${money(p.amount)} · ${e(p.method)} · ${day(p.paid_at)} <button class="q" data-a="receipt" data-id="${p.id}">Bill PDF</button></p>`).join('')):
+  box(e(gym.name)+' · Member ID',`<p><b>${e(m.full_name)}</b><br>${e(m.code)}<br>Mobile: ${e(m.mobile)}<br>Valid until: ${end(m)||'—'}</p><div id="myqr" style="background:#fff;padding:12px;display:inline-block"></div>`)+box('My time in the gym',visits.filter(v=>v.member_id==m.id).map(v=>`<p>${new Date(v.check_in).toLocaleString()} · <b>${spent(v)}</b></p>`).join(''));
+ $('#app').innerHTML=nav+body+'<button class="q" data-a="out">Log out</button>';
+ if($('#myqr'))new QRCode($('#myqr'),m.qr_token);
+}
+const ownerRender=render;
+render=()=>{brand(gym);mine?memberView():ownerRender()};
+async function shrink(f){const i=await createImageBitmap(f),k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)}
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;
+ if(b.dataset.a=='mtab'){mtab=b.dataset.id;render()}
+ if(b.dataset.a=='out')brand(null)
+});
+let checkin=new URLSearchParams(location.search).get('checkin');
+const baseMember=memberView;
+memberView=()=>{baseMember();
+ if(!checkin||members[0].pending)return;
+ const g=checkin;checkin=null;history.replaceState(null,'',here);
+ sb.rpc('self_checkin',{g}).then(async r=>{if(!r.error)await load();msg(r.error?r.error.message:'✅ '+r.data)});
+};
+const pic=(u,n=44)=>String(u||'').startsWith('data:image/jpeg')?`<img src="${e(u)}" alt="" style="width:${n}px;height:${n}px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">`:'';
+const file=(l,n)=>`<label>${l}<input type="file" name="${n}" accept="image/*"></label>`;
+views['My Profile']=()=>`<form class="card" id="brand"><h3>${pic(gym.owner_photo,72)}Owner profile &amp; gym look</h3>${inp('Gym name','name','text',gym.name,'required')}${inp('Owner name','owner_name','text',gym.owner_name)}${inp('Phone','phone','tel',gym.phone)}${inp('Address','address','text',gym.address)}${file('My photo','face')}${file('Gym wallpaper','wall')}<button>Save profile</button></form>`+box('Gym QR (join + check-in / check-out)','<button data-a="gymqr">Show QR</button>');
+const myForm=m=>`<form class="card" id="me"><h3>Edit my profile</h3>${inp('Full name','n','text',m.full_name,'required')}${inp('Mobile','phone','tel',m.mobile,'required pattern="\\+?[0-9]{10,15}"')}${inp('Address','addr','text',m.address)}${inp('Emergency contact','sos','tel',m.emergency_contact)}${file('Profile photo','face')}<button>Save profile</button></form>`;
+const viewBeforeProfile=memberView;
+memberView=()=>{viewBeforeProfile();const m=members[0];
+ $('#app').insertAdjacentHTML('afterbegin',`<div class="card">${pic(m.photo,72)}<b>${e(m.full_name)}</b><br><small>${pic(gym.owner_photo,32)}${gym.owner_name?'Owner: '+e(gym.owner_name):''}</small></div>`);
+ if(mtab=='Profile'&&!m.pending)$('#app').insertAdjacentHTML('beforeend',myForm(m));
+};
+const face=async f=>f?.size?shrinkTo(f,200):null;
+async function shrinkTo(f,max){const i=await createImageBitmap(f),k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)}
 sb.auth.onAuthStateChange(event=>{if(event=='PASSWORD_RECOVERY'){recovering=true;setTimeout(()=>$('#app').innerHTML=`<form class="card" id="reset">${inp('New password','password','password','','required minlength="8"')}<button>Save password</button></form>`)}});
-(joinId?joinPage():load()).catch(x=>{$('#app').textContent='Could not load: '+x.message});
+sb.auth.getSession().then(r=>{if(joinId&&r.data.session){checkin=joinId;return load()}return joinId?joinPage():load()}).catch(x=>{$('#app').textContent='Could not load: '+x.message});
 </script></body></html>
