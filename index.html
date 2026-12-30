@@ -17,7 +17,7 @@ input,select{font-size:16px;min-height:44px}button{touch-action:manipulation;min
 main{padding-top:max(14px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom))}
 #wall{position:fixed;inset:0;z-index:-1;background-position:center;background-size:cover}
 </style>
-</head><body><div id="wall"></div><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div><p><small>Version 10</small></p></main>
+</head><body><div id="wall"></div><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div><p><small>Version 12</small></p></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -106,7 +106,7 @@ document.addEventListener('submit',async ev=>{
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
  try{
-  if(a=='out'){ok(await sb.auth.signOut());edit=null;find='';await load()}
+  if(a=='out'){try{await sb.auth.signOut({scope:'local'})}catch(x){}localStorage.removeItem('sb-ocfzznvfvhdpdngdtcnf-auth-token');location.replace(here)}
   if(a=='forgot'){const email=$('[name=email]').value;if(!email.includes('@'))return msg('Mobile login has no email reset. Ask the app admin to reset your password.');ok(await sb.auth.resetPasswordForEmail(email,{redirectTo:here}));msg('Password reset email sent.')}
   if(a=='edit'){edit=id;render();scrollTo(0,0)}
   if(a=='cancel'){edit=null;render()}
