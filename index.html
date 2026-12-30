@@ -16,8 +16,12 @@ button.q{background:#0f140f;color:#fff;border:1px solid #253025}button:disabled{
 input,select{font-size:16px;min-height:44px}button{touch-action:manipulation;min-height:40px}img{max-width:100%}
 main{padding-top:max(14px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom))}
 #wall{position:fixed;inset:0;z-index:-1;background-position:center;background-size:cover}
+.member h1{font-size:46px;text-align:center;color:#39ff14;text-shadow:0 1px 0 #2bc20e,0 2px 0 #25a80c,0 3px 0 #1f8e0a,0 4px 0 #197408,0 5px 0 #135a06,0 10px 18px #000;animation:tilt 4s ease-in-out infinite alternate}
+.member h1 small{display:block;font:14px Barlow,sans-serif;color:#fff;text-shadow:none}
+@keyframes tilt{from{transform:perspective(500px) rotateY(-12deg)}to{transform:perspective(500px) rotateY(12deg)}}
+@media(prefers-reduced-motion:reduce){.member h1{animation:none}}
 </style>
-</head><body><div id="wall"></div><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div><p><small>Version 15</small></p></main>
+</head><body><div id="wall"></div><main><h1>GYM <b>PRO</b></h1><div id="msg" role="status"></div><div id="app">Loading…</div><p><small>Version 17</small></p></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -86,11 +90,11 @@ document.addEventListener('submit',async ev=>{
   if(f.id=='prices'){for(const p of plans)ok(await sb.from('plans').update({price:+v[p.id]}).eq('id',p.id).select().single());msg('Prices saved.')}
   if(f.id=='region')ok(await sb.from('gyms').update({currency:v.currency,pay_info:v.pay_info,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}).eq('id',gym.id).select().single());
   if(f.id=='pay'){const m=members.find(x=>x.id==v.member_id);if(+v.amount>due(m)+0.001)throw Error('Amount is more than the balance due.');ok(await sb.from('payments').insert({...v,amount:+v.amount,transaction_ref:v.transaction_ref||null,gym_id:gym.id,membership_id:latest(m).id}));tab='Profile';pid=m.id;msg('✅ Payment saved. You can send the bill below.')}
-  if(f.id=='cost'){ok(await sb.from('expenses').insert({...v,gym_id:gym.id}));msg('Expense saved.')}
+  if(f.id=='cost'){ok(await sb.from('expenses').insert({...v,spent_on:today(),gym_id:gym.id}));msg('Expense saved.')}
   if(f.id=='me'){const {face:fc,...d}=v;ok(await sb.rpc('update_my_profile',{...d,pic:await face(fc)}));msg('Profile saved.')}
   if(f.id=='brand'){const {wall,face:fc,...d}=v;const own=await face(fc);if(own)d.owner_photo=own;if(wall?.size)d.wallpaper=await shrink(wall);ok(await sb.from('gyms').update(d).eq('id',gym.id).select('id').single());msg('Gym look saved.')}
-  if(f.id=='ask'){const r=await sb.functions.invoke('chat',{body:{q:v.q}});chat.push(['You',v.q],['Assistant',r.error?'Assistant is not set up yet.':r.data.error||r.data.answer]);render();return}
-  if(f.id=='aikey'){ok(await sb.from('ai_keys').upsert({gym_id:gym.id,key:v.key.trim()}));f.reset();msg('Key saved.');return}
+  if(f.id=='write'){await writeMessage(v);render();return}
+  if(f.id=='gkey'){localStorage.setItem('gemini',v.key.trim());msg('Key saved on this phone.');render();return}
   if(f.id=='join'){const {password,...j}=v;ok(await sb.rpc('join_gym',{g:joinId,...j,years:+j.years}));ok(await sb.auth.signUp({email:j.mail||loginId(j.phone),password,options:{data:{role:'member'},emailRedirectTo:here}}));$('#app').innerHTML='<div class="card"><h2>✅ Request sent</h2>Log in with your mobile number (or your email, if you gave one). <a style="color:#39ff14" href="'+here+'">Open the app</a>.</div>';return}
   if(f.id=='member'){
    const {plan_id,starts_on,fee,face:fc,...d}=v;const ph=await face(fc);if(ph)d.photo=ph;const old=latest(members.find(x=>x.id==edit)||{});d.full_name=d.full_name.trim();d.age=d.age?+d.age:null;
@@ -108,7 +112,7 @@ document.addEventListener('submit',async ev=>{
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
  try{
-  if(a=='out'){try{await sb.auth.signOut({scope:'local'})}catch(x){}localStorage.removeItem('sb-ocfzznvfvhdpdngdtcnf-auth-token');location.replace(here)}
+  if(a=='out'){try{await sb.auth.signOut({scope:'local'})}catch(x){}localStorage.removeItem('sb-ocfzznvfvhdpdngdtcnf-auth-token');localStorage.removeItem('gemini');location.replace(here)}
   if(a=='forgot'){const email=$('[name=email]').value;if(!email.includes('@'))return msg('Mobile login has no email reset. Ask the app admin to reset your password.');ok(await sb.auth.resetPasswordForEmail(email,{redirectTo:here}));msg('Password reset email sent.')}
   if(a=='edit'){edit=id;render();scrollTo(0,0)}
   if(a=='cancel'){edit=null;render()}
@@ -154,7 +158,7 @@ const views={
 };
 const membersView=render;
 render=()=>{if(mine){memberView();return}
- const nav=`<div>${['Dashboard','Members','Payments','QR','Report','Assistant','My Profile'].map(t=>`<button class="${t==tab?'':'q'}" data-a="tab" data-id="${t}">${t}</button>`).join('')}</div>`;
+ const nav=`<div>${['Dashboard','Members','Payments','QR','Report','AI Message','My Profile'].map(t=>`<button class="${t==tab?'':'q'}" data-a="tab" data-id="${t}">${t}</button>`).join('')}</div>`;
  if(tab=='Members'){membersView();$('#app').insertAdjacentHTML('afterbegin',nav)}else $('#app').innerHTML=nav+views[tab]()+'<button class="q" data-a="out">Log out</button>'};
 function pdf(title,rows,file){const d=new jspdf.jsPDF();d.setFontSize(18);d.text(gym.name,15,20);d.setFontSize(13);d.text(title,15,30);rows.forEach((r,i)=>d.text(`${r[0]}: ${String(r[1]).replace('₹','INR ')}`,15,45+i*9));d.save(file)}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const {a,id}=b.dataset;
@@ -219,7 +223,7 @@ function brand(g){
 const spent=v=>{if(!v.check_out)return 'not checked out';const n=Math.round((new Date(v.check_out)-new Date(v.check_in))/60000);return Math.floor(n/60)+'h '+n%60+'m'};
 function memberView(){
  const m=members[0],h=pays.filter(p=>p.member_id==m.id).sort((a,b)=>b.paid_at.localeCompare(a.paid_at));
- const nav=['Profile','Payments','Assistant'].map(t=>`<button class="${t==mtab?'':'q'}" data-a="mtab" data-id="${t}">${t}</button>`).join('');
+ const nav=['Profile','Payments'].map(t=>`<button class="${t==mtab?'':'q'}" data-a="mtab" data-id="${t}">${t}</button>`).join('');
  const body=m.pending?box('Request sent','Waiting for the gym owner to approve.'):mtab=='Payments'?
   box('Balance due: '+money(due(m)),`<p>${e(gym.pay_info||'Pay at the gym.')}</p>`)+box('My bills',h.map(p=>`<p>${money(p.amount)} · ${e(p.method)} · ${day(p.paid_at)} <button class="q" data-a="receipt" data-id="${p.id}">Bill PDF</button></p>`).join('')):
   box(e(gym.name)+' · Member ID',`<p><b>${e(m.full_name)}</b><br>${e(m.code)}<br>Mobile: ${e(m.mobile)}<br>Valid until: ${end(m)||'—'}</p><div id="myqr" style="background:#fff;padding:12px;display:inline-block"></div>`)+box('My time in the gym',visits.filter(v=>v.member_id==m.id).map(v=>`<p>${visitRow(v)}</p>`).join(''));
@@ -266,14 +270,29 @@ document.addEventListener('change',async ev=>{const t=ev.target;if(t.id!='myscan
   const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height),q=r&&new URLSearchParams(r.data.split('?')[1]||''),g=q&&(q.get('checkin')||q.get('join'));
   if(!g)throw Error('Gym QR not found. Take a closer, clearer photo.');
   const out=ok(await sb.rpc('self_checkin',{g}));await load();msg('✅ '+out)}catch(z){msg(z.message);t.value=''}});
-let chat=[];
-const chatView=()=>`<div class="card"><h3>Assistant</h3>${chat.map(c=>`<p><b>${c[0]}:</b> ${e(c[1])}</p>`).join('')||'<small>Ask about plans, fees or expiry.</small>'}</div><form id="ask">${inp('Your question','q','text','','required maxlength="500"')}<button>Ask</button></form>`;
-views.Assistant=chatView;
-const viewBeforeChat=memberView;
-memberView=()=>{if(mtab!='Assistant'||members[0].pending)return viewBeforeChat();
- $('#app').innerHTML=['Profile','Payments','Assistant'].map(t=>`<button class="${t==mtab?'':'q'}" data-a="mtab" data-id="${t}">${t}</button>`).join('')+chatView()+'<button class="q" data-a="out">Log out</button>'};
-const profileBeforeKey=views['My Profile'];
-views['My Profile']=()=>profileBeforeKey()+`<form class="card" id="aikey"><h3>AI assistant</h3>${inp('Google (Gemini) API key','key','password','','required minlength="20" autocomplete="off"')}<button>Save key</button></form>`;
+let draft='',draftTo='';
+views['AI Message']=()=>`<form class="card" id="write"><h3>AI Message writer</h3><label>Message type<select name="kind"><option>Fee reminder</option><option>Membership expiry reminder</option><option>Welcome message</option><option>Offer for new members</option></select></label><label>Member<select name="who"><option value="">Everyone / no member</option>${members.map(m=>`<option value="${m.id}" ${m.id==draftTo?'selected':''}>${e(m.full_name)}</option>`).join('')}</select></label><label>Language<select name="lang"><option>Hindi</option><option>Kannada</option><option>English</option></select></label>${inp('Extra detail (optional)','extra')}<button>Write message</button></form>`+
+ (draft?`<div class="card"><label>Check and edit before sending<textarea id="draft" rows="7" style="width:100%;background:#000;color:#fff;font:inherit;padding:10px">${e(draft)}</textarea></label><button data-a="senddraft">Send on WhatsApp</button></div>`:'')+
+ `<form class="card" id="gkey"><h3>Google (Gemini) API key</h3><small>${localStorage.getItem('gemini')?'A key is saved on this phone. It is removed when you log out.':'Save it only on your own phone.'}</small>${inp('API key','key','password','','required minlength="20" autocomplete="off"')}<button>Save key</button></form>`;
+async function writeMessage(v){
+ const key=localStorage.getItem('gemini');if(!key)throw Error('First save your Google API key below.');
+ const m=members.find(x=>x.id==v.who),facts={gym:gym.name,type:v.kind,language:v.lang,detail:v.extra||undefined};
+ if(m){facts.memberFirstName=m.full_name.split(' ')[0];if(v.kind=='Fee reminder')facts.balanceDue=money(due(m));if(v.kind=='Membership expiry reminder')facts.validUntil=end(m)}
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
+  body:JSON.stringify({contents:[{parts:[{text:'Write one short, polite WhatsApp message for a gym. Use only these facts and invent no prices, dates or offers. Return only the message. FACTS: '+JSON.stringify(facts)}]}]})});
+ const d=await r.json();if(!r.ok)throw Error('Google: '+(d.error?.message||r.status));
+ draft=d.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim()||'';draftTo=v.who;
+ if(!draft)throw Error('No message came back. Try again.');
+}
+document.addEventListener('click',ev=>{if(!ev.target.closest('[data-a="senddraft"]'))return;
+ const m=members.find(x=>x.id==draftTo);let n=m?m.mobile.replace(/\D/g,''):'';if(n.length==10)n=code()+n;
+ window.open('https://wa.me/'+n+'?text='+encodeURIComponent($('#draft').value),'_blank')});
+const viewBeforeExtras=memberView;
+memberView=()=>{viewBeforeExtras();const m=members[0];if(m.pending||mtab!='Profile')return;
+ const left=end(m)?Math.round((new Date(end(m))-new Date(today()))/864e5)+1:0,month=new Set(visits.filter(v=>v.member_id==m.id&&day(v.check_in).startsWith(today().slice(0,7))).map(v=>day(v.check_in))).size;
+ const tips=['Warm up for 5 minutes before lifting.','Drink water through your workout.','Good form matters more than heavy weight.','Sleep well: muscles recover while you rest.','Stretch after training.','Small steps every week add up.','Rest a muscle group before training it hard again.'];
+ $('#app').insertAdjacentHTML('afterbegin',table([['Days left',Math.max(0,left)],['Gym days this month',month]])+box('Tip of the day',`<p>${tips[new Date().getDay()]}</p>`))};
+const renderBefore3D=render;render=()=>{document.body.classList.toggle('member',!!mine);renderBefore3D()};
 sb.auth.onAuthStateChange(event=>{if(event=='PASSWORD_RECOVERY'){recovering=true;setTimeout(()=>$('#app').innerHTML=`<form class="card" id="reset">${inp('New password','password','password','','required minlength="8"')}<button>Save password</button></form>`)}});
 sb.auth.getSession().then(r=>{if(joinId&&r.data.session){checkin=joinId;return load()}return joinId?joinPage():load()}).catch(x=>{$('#app').textContent='Could not load: '+x.message});
 </script></body></html>
